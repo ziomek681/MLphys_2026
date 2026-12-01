@@ -1,142 +1,14 @@
+from pathlib import Path
 import numpy as np
 import torch
-import torch.nn.functional as F
-
+from torch.utils.data import DataLoader, TensorDataset
+from copy import deepcopy
 import matplotlib.pyplot as plt
 
-def translate(x, v):
-    return x.roll((v[0],v[1]), dims=(-2, -1))
 
 # A 90-deg rotation operation, where r is the number of rotations applied (i.e., r = 0, 1, 2, 3) indexing the $C_4$ group elements.
 def rotate(x, r):
     return x.rot90(r, dims=(-2, -1))
-
-x = torch.randn(1, 1, 9, 9)**2
-
-r = 1
-gx = rotate(x, r)
-
-plt.imshow(x[0, 0].numpy())
-plt.title('Original Image $x$')
-plt.show()
-
-plt.imshow(gx[0, 0].numpy())
-plt.title('Rotated Image $g.x$')
-plt.show()
-
-filter3x3 = torch.randn(1, 1, 3, 3)
-
-plt.imshow(filter3x3[0, 0].numpy())
-plt.title('Filter')
-plt.show()
-
-# generate some input...
-xs = torch.linspace(-5, 5, steps=16)
-xg, yg = torch.meshgrid(xs, xs, indexing='xy')
-x = torch.sin(torch.sqrt(xg * xg + yg * yg))
-x = x[None, None, ...]
-
-v = (2,3)  # translate by vector v=(2,3) (periodic b.c.)
-gx = translate(x, v)
-
-plt.imshow(x[0, 0].numpy())
-plt.title('Original Image $x$')
-plt.show()
-
-plt.imshow(gx[0, 0].numpy())
-plt.title('Translated Image $g.x$')
-plt.show()
-
-# ...then test equivariance:
-psi_x = torch.conv2d(x, filter3x3, bias=None, padding=1)
-#psi_x = torch.conv2d(F.pad(x, (1, 1, 1, 1), mode="circular"), filter3x3, bias=None, padding=0)
-psi_gx = torch.conv2d(gx, filter3x3, bias=None, padding=1)
-#psi_gx = torch.conv2d(F.pad(gx, (1, 1, 1, 1), mode="circular"), filter3x3, bias=None, padding=0)
-
-g_psi_x = translate(psi_x, v)
-
-plt.imshow(g_psi_x[0, 0].numpy())
-plt.title('$g.\\psi(x)$')
-plt.show()
-
-plt.imshow(psi_gx[0, 0].numpy())
-plt.title('$\\psi(g.x)$')
-plt.show()
-
-plt.imshow((g_psi_x-psi_gx)[0, 0].numpy())
-plt.title('$g.\\psi(x)-\\psi(g.x)$')
-plt.show()
-
-filter3x3 = torch.randn(1, 1, 3, 3)
-
-plt.imshow(filter3x3[0, 0].numpy())
-plt.title('Filter')
-plt.show()
-
-# generate some input...
-xs = torch.linspace(-5, 5, steps=16)
-xg, yg = torch.meshgrid(xs, xs, indexing='xy')
-x = torch.sin(torch.sqrt(xg * xg + yg/3. * yg/3.))
-x = x[None, None, ...]
-
-r = 1
-gx = rotate(x, r)
-
-plt.imshow(x[0, 0].numpy())
-plt.title('Original Image $x$')
-plt.show()
-
-plt.imshow(gx[0, 0].numpy())
-plt.title('Rotated Image $g.x$')
-plt.show()
-
-# ...then test equivariance:
-psi_x = torch.conv2d(x, filter3x3, bias=None, padding=1)
-psi_gx = torch.conv2d(gx, filter3x3, bias=None, padding=1)
-
-g_psi_x = rotate(psi_x, r)
-
-plt.imshow(g_psi_x[0, 0].numpy())
-plt.title('$g.\\psi(x)$')
-plt.show()
-
-plt.imshow(psi_gx[0, 0].numpy())
-plt.title('$\\psi(g.x)$')
-plt.show()
-
-plt.imshow((g_psi_x-psi_gx)[0, 0].numpy())
-plt.title('$g.\\psi(x)-\\psi(g.x)$')
-plt.show()
-
-filter3x3 = torch.empty((1, 1, 3, 3))
-# fill the central pixel
-filter3x3[0, 0, 1, 1] = np.random.randn()
-# fill the ring of radius 1 around it with a unique value
-mask = torch.ones(3, 3, dtype=torch.bool)
-mask[1, 1] = 0
-filter3x3[0, 0, mask] = np.random.randn()
-
-plt.imshow(filter3x3[0, 0].numpy())
-plt.title('Filter')
-plt.show()
-
-
-psi_x = torch.conv2d(x, filter3x3, bias=None, padding=1)
-psi_gx = torch.conv2d(gx, filter3x3, bias=None, padding=1)
-
-g_psi_x = rotate(psi_x, r)
-
-plt.imshow(g_psi_x[0, 0].numpy())
-plt.title('$g.\\psi(x)$')
-plt.show()
-
-plt.imshow(psi_gx[0, 0].numpy())
-plt.title('$\\psi(g.x)$')
-plt.show()
-
-plt.imshow((g_psi_x-psi_gx)[0, 0].numpy(), vmin=-0.1, vmax=0.1)
-plt.title('$g.\\psi(x)-\\psi(g.x)$')
-plt.show()
 
 class LiftingConv2d(torch.nn.Module):
 
@@ -189,56 +61,6 @@ class LiftingConv2d(torch.nn.Module):
         # `out` has now shape `batch_size x out_channels*4 x W x H`
         # we need to reshape it to `batch_size x out_channels x 4 x W x H` to have the shape we expect
         return out.view(-1, self.out_channels, 4, out.shape[-2], out.shape[-1])
-
-# Let's check if the layer is really equivariant
-
-in_channels = 1
-out_channels = 10
-kernel_size = 3
-batchsize = 1
-S = 32
-
-layer = LiftingConv2d(in_channels=in_channels, out_channels=out_channels, kernel_size = kernel_size, padding=1)
-layer.eval()
-
-
-# generate some input...
-xs = torch.linspace(-5, 5, steps=S)
-xg, yg = torch.meshgrid(xs, xs, indexing='xy')
-x = torch.sin(torch.sqrt(xg * xg + yg * yg))*(yg-xg)/10.
-
-x = x[None, None, ...]
-gx = rotate(x, 1)
-
-plt.imshow(x[0, 0].numpy(), cmap='jet')
-plt.title('Original Image $x$')
-plt.show()
-
-plt.imshow(gx[0, 0].numpy(), cmap='jet')
-plt.title('Rotated Image $g.x$')
-plt.show()
-
-# compute the output
-psi_x = layer(x)
-psi_gx = layer(gx)
-
-assert psi_x.shape == (batchsize, out_channels, 4, S, S)
-
-fig, axes = plt.subplots(1, 4, sharex=True, sharey=True, squeeze=True, figsize=(16, 4))
-for i in range(4):
-  axes[i].imshow(psi_x[0, 0, i].detach().numpy(), cmap='jet')
-fig.suptitle('$\\psi(x)$')
-plt.show()
-
-fig, axes = plt.subplots(1, 4, sharex=True, sharey=True, squeeze=True, figsize=(16, 4))
-for i in range(4):
-  axes[i].imshow(psi_gx[0, 0, i].detach().numpy(), cmap='jet')
-fig.suptitle('$\\psi(g.x)$')
-plt.show()
-
-# check the model has the right number of parameters
-assert layer.weight.numel() == in_channels * out_channels * kernel_size**2
-assert layer.bias.numel() == out_channels
 
 class GroupConv2d(torch.nn.Module):
 
@@ -319,83 +141,227 @@ class C4CNN(torch.nn.Module):
                     GroupConv2d(in_channels=channels[-2], out_channels=channels[-1], kernel_size = kernel_size, padding=1),
                     torch.nn.MaxPool3d(kernel_size=(4,3,3), stride=(1,1,1), padding=(0,0,0)),
                     torch.nn.ReLU())
+        self.classifier = torch.nn.Linear(channels[-1], n_classes)
 
     def forward(self, x):
         x = self.lifting(x)
         for layer in self.hidden_layers:
             x = layer(x)
-        return self.output_layer(x)
 
-net = C4CNN()
+        x = self.output_layer(x)       # [B, 128, 1, H, W]
+        x = x.mean(dim=(2, 3, 4))      # [B, 128]
+        return self.classifier(x)      # [B, n_classes]
 
-x = torch.randn(5, 1, 33, 33)
-gx = rotate(x, 1)
-y = net(x)
-gy = net(gx)
-print(y.shape)
+def wczytaj_dane(folder, batch_size=4):
+    """Wczytuje train.npz, val.npz i test.npz dla jednego zakresu n."""
+    folder = Path(folder)
+    loadery = {}
 
-plt.imshow(y[2, 33, 0].detach().numpy(), cmap='jet')
-plt.title('$\\Psi(x)$')
-plt.show()
-plt.imshow(gy[2, 33, 0].detach().numpy(), cmap='jet')
-plt.title('$\\Psi(g.x)$')
-plt.show()
+    for split in ("train", "val", "test"):
+        with np.load(folder / f"{split}.npz") as dane:
+            obrazy = torch.from_numpy(dane["images"]).float()
+            n = torch.from_numpy(dane["n"]).long()
 
-import numpy as np
-from scipy.special import factorial, sph_harm, assoc_laguerre
-from random import randrange, random
+        # Wszystkie trzy zbiory korzystają z tego samego numerowania klas.
+        if split == "train":
+            n_min = n.min().item()
 
-def hydrogen_wavefunction(n, l, m, r, theta, phi, a0=1.0):
-    """
-    Calculates the hydrogen atom wavefunction psi_nlm(r, theta, phi).
+        etykiety = n - n_min
+        dataset = TensorDataset(obrazy, etykiety)
 
-    Args:
-        n (int): Principal quantum number.
-        l (int): Angular momentum quantum number.
-        m (int): Magnetic quantum number.
-        r (float): Radial coordinate.
-        theta (float): Polar angle.
-        phi (float): Azimuthal angle.
-        a0 (float): Bohr radius (default is 1.0 for simplicity).
+        loadery[split] = DataLoader(
+            dataset,
+            batch_size=batch_size,
+            shuffle=(split == "train"),
+        )
 
-    Returns:
-        complex: The complex wavefunction value.
-    """
-    # Radial part R_nl(r)
-    rho = r*2/n/a0
-    term1 = np.sqrt((2/n/a0)**3*factorial(n-l-1)/factorial(n+l)/n/2)
-    term2 = rho**l
-    term3 = np.exp(-rho/2)
-    term4 = assoc_laguerre(rho, n-l-1, 2*l+1)
-    R_nl = term1*term2*term3*term4
+    return loadery["train"], loadery["val"], loadery["test"]
 
-    # Angular part Y_lm(theta, phi)
-    Y_lm = sph_harm(m, l, phi, theta)
+def trenuj_epoke(model, loader, optimizer, criterion, device):
+    """Trenuje przez jedną epokę i zwraca średni loss oraz accuracy."""
+    model.train()
+    suma_loss = 0.0
+    poprawne = 0
+    liczba_probek = 0
 
-    # Full wavefunction psi_nlm(r, theta, phi)
-    psi = R_nl*Y_lm
-    return psi
+    for x, y in loader:
+        x = x.to(device)
+        y = y.to(device)
 
-ys = np.linspace(-1., 1., num=201)
-yg, zg = np.meshgrid(ys, ys)
+        optimizer.zero_grad(set_to_none=True)
+        logits = model(x)
+        loss = criterion(logits, y)
+        loss.backward()
+        optimizer.step()
 
-r = np.sqrt(yg**2 + zg**2)
-theta = np.arctan2(yg, zg)
-phi = np.zeros_like(theta)
+        batch_size = y.size(0)
+        suma_loss += loss.item() * batch_size
+        poprawne += (logits.argmax(dim=1) == y).sum().item()
+        liczba_probek += batch_size
 
-n = 4
-l = 2
-m = 0
+    return suma_loss / liczba_probek, poprawne / liczba_probek
 
-rand_a = random() * 0.08 + 0.02
-rand_k = randrange(4)
+@torch.inference_mode()
+def ocen_model(model, loader, criterion, device):
+    """Oblicza metryki i zwraca etykiety oraz predykcje w kolejności próbek."""
+    model.eval()
+    suma_loss = 0.0
+    etykiety = []
+    predykcje = []
 
-psi = hydrogen_wavefunction(n, l, m, r, theta, phi, rand_a)
+    for x, y in loader:
+        x = x.to(device)
+        y = y.to(device)
 
-image = np.real(psi)
-image = np.rot90(image, k=rand_k).copy()
-image /= np.max(np.abs(image)) + 1e-8
+        logits = model(x)
+        loss = criterion(logits, y)
 
-plt.imshow(image, cmap="turbo")
-plt.title(rf"$n={n},\,l={l},\,m={m}$")
-plt.show()
+        suma_loss += loss.item() * y.size(0)
+        etykiety.append(y.cpu())
+        predykcje.append(logits.argmax(dim=1).cpu())
+
+    y_true = torch.cat(etykiety)
+    y_pred = torch.cat(predykcje)
+
+    return {
+        "loss": suma_loss / len(y_true),
+        "accuracy": (y_true == y_pred).float().mean().item(),
+        "y_true": y_true,
+        "y_pred": y_pred,
+    }
+
+def aktualizuj_wykres_lossu(historia, fig, ax, plik):
+    """Odświeża wykres po epoce i zapisuje jego aktualną wersję."""
+    epoki = np.arange(1, len(historia["train_loss"]) + 1)
+
+    ax.clear()
+    ax.plot(epoki, historia["train_loss"], "o-", label="Trening")
+    ax.plot(epoki, historia["val_loss"], "s-", label="Walidacja")
+    ax.set_xlabel("Epoka")
+    ax.set_ylabel("Cross-entropy loss")
+    ax.set_title("Przebieg uczenia C4CNN")
+    ax.grid(alpha=0.25)
+    ax.legend()
+
+    fig.savefig(plik, dpi=150)
+    fig.canvas.draw_idle()
+    fig.canvas.flush_events()
+
+
+def zapisz_macierz_pomylek(y_true, y_pred, klasy_n, plik):
+    """Rysuje macierz pomyłek. Wiersz = prawdziwe n, kolumna = przewidziane n."""
+    y_true = torch.as_tensor(y_true).detach().cpu().numpy()
+    y_pred = torch.as_tensor(y_pred).detach().cpu().numpy()
+    liczba_klas = len(klasy_n)
+
+    macierz = np.zeros((liczba_klas, liczba_klas), dtype=int)
+    np.add.at(macierz, (y_true, y_pred), 1)
+
+    fig, ax = plt.subplots(figsize=(6, 5), constrained_layout=True)
+    obraz = ax.imshow(macierz, cmap="Blues", vmin=0)
+    fig.colorbar(obraz, ax=ax, label="Liczba obrazów")
+
+    indeksy = np.arange(liczba_klas)
+    ax.set_xticks(indeksy, labels=klasy_n)
+    ax.set_yticks(indeksy, labels=klasy_n)
+    ax.set_xlabel("Przewidziane n")
+    ax.set_ylabel("Prawdziwe n")
+    ax.set_title("Macierz pomyłek — zbiór testowy")
+
+    for i, j in np.ndindex(macierz.shape):
+        liczba = macierz[i, j]
+        kolor = "white" if liczba > macierz.max() / 2 else "black"
+        ax.text(j, i, str(liczba), ha="center", va="center", color=kolor)
+
+    fig.savefig(plik, dpi=180)
+    plt.close(fig)
+    return macierz
+
+def trenuj_model(model, train_loader, val_loader, device, epochs=20, lr=1e-3, folder_wynikow=Path("wyniki")):
+    """Trenuje model i przywraca wagi z epoki o najmniejszym val_loss."""
+    if epochs < 1:
+        raise ValueError("Liczba epok musi wynosić co najmniej 1.")
+
+    model.to(device)
+    criterion = torch.nn.CrossEntropyLoss()
+    optimizer = torch.optim.Adam(model.parameters(), lr=lr)
+
+    historia = {
+        "train_loss": [],
+        "val_loss": [],
+        "train_accuracy": [],
+        "val_accuracy": [],
+    }
+    najlepszy_loss = float("inf")
+    najlepsze_wagi = None
+
+    # SAVING RESULTS
+    folder_wynikow = Path(folder_wynikow)
+    folder_wynikow.mkdir(parents=True, exist_ok=True)
+
+    fig_loss, ax_loss = plt.subplots(figsize=(7, 4), constrained_layout=True)
+    plt.show(block=False)
+
+    for epoka in range(1, epochs + 1):
+        train_loss, train_acc = trenuj_epoke(
+            model, train_loader, optimizer, criterion, device
+        )
+        val = ocen_model(model, val_loader, criterion, device)
+
+        historia["train_loss"].append(train_loss)
+        historia["train_accuracy"].append(train_acc)
+        historia["val_loss"].append(val["loss"])
+        historia["val_accuracy"].append(val["accuracy"])
+
+        aktualizuj_wykres_lossu(historia, fig_loss, ax_loss, folder_wynikow / "loss.png")
+
+        if val["loss"] < najlepszy_loss:
+            najlepszy_loss = val["loss"]
+            najlepsza_epoka = epoka
+            najlepsze_wagi = deepcopy(model.state_dict())
+            torch.save(najlepsze_wagi, folder_wynikow / "C4CNN_best.pt")
+
+        print(
+            f"Epoka {epoka:2d}/{epochs} | "
+            f"train loss {train_loss:.4f}, acc {train_acc:.1%} | "
+            f"val loss {val['loss']:.4f}, acc {val['accuracy']:.1%}",
+            flush=True,
+        )
+
+    if najlepsze_wagi is None:
+        raise RuntimeError("Trening nie uzyskał skończonej straty walidacyjnej.")
+
+    model.load_state_dict(najlepsze_wagi)
+    print(f"Wybrana epoka: {najlepsza_epoka}, val_loss = {najlepszy_loss:.4f}")
+    plt.close(fig_loss)
+    return historia                 # cztery etykiety z zakresu 0–4
+
+BATCH_SIZE = 4
+EPOCHS = 20
+LR = 1e-3
+SEED = 42
+
+torch.manual_seed(SEED)
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+print("Urządzenie:", torch.cuda.get_device_name(0) if device.type == "cuda" else "CPU")
+
+folder = Path(__file__).resolve().parent / "orbital_datasets" / "n_1_5"
+train_loader, val_loader, test_loader = wczytaj_dane(folder, batch_size=BATCH_SIZE)
+
+# Confusion matrix
+klasy_n = [1, 2, 3, 4, 5]
+folder_wynikow = Path(__file__).resolve().parent / "wyniki" / folder.name
+
+model = C4CNN(n_classes=len(klasy_n))
+historia = trenuj_model(
+    model, train_loader, val_loader, device,
+    epochs=EPOCHS, lr=LR, folder_wynikow=folder_wynikow,
+)
+
+test = ocen_model(model, test_loader, torch.nn.CrossEntropyLoss(), device)
+print(f"Test | loss {test['loss']:.4f}, accuracy {test['accuracy']:.1%}")
+
+macierz = zapisz_macierz_pomylek(
+    test["y_true"], test["y_pred"], klasy_n,
+    folder_wynikow / "confusion_matrix_test.png",
+    )
