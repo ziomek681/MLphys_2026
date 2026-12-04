@@ -90,13 +90,18 @@ def train_and_score(model, loaders, device, epochs):
 
 def plot_results(rows, path):
     fig, ax = plt.subplots(figsize=(7, 4), constrained_layout=True)
+    scores = [100 * float(r["test_accuracy"]) for r in rows]
+    margin = max(0.5, (max(scores) - min(scores)) * 0.12)
     for name, marker in [("CNN", "o"), ("C4CNN", "s")]:
-        points = sorted((r["parameters"], 100 * r["test_accuracy"]) for r in rows if r["model"] == name)
+        points = sorted((int(r["parameters"]), 100 * float(r["test_accuracy"])) for r in rows if r["model"] == name)
         if points:
             x, y = zip(*points)
             ax.plot(x, y, marker=marker, label=name)
-    ax.set(xlabel="Liczba uczonych parametrów", ylabel="Accuracy na zbiorze testowym [%]", ylim=(0, 101))
-    ax.grid(alpha=0.25)
+    budgets = sorted({int(r["parameters"]) for r in rows})
+    ax.set_xticks(budgets, labels=[f"{n:,}".replace(",", " ") for n in budgets])
+    ax.set(xlabel="Liczba uczonych parametrów", ylabel="Trafność na zbiorze testowym [%]",
+           ylim=(max(-0.15, min(scores) - margin), min(100.5, max(scores) + margin)))
+    ax.grid(axis="y", alpha=0.25)
     ax.legend()
     fig.savefig(path, dpi=180)
     plt.close(fig)
