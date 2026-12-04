@@ -247,7 +247,6 @@ def aktualizuj_wykres_lossu(historia, fig, ax, plik):
     fig.canvas.draw_idle()
     fig.canvas.flush_events()
 
-
 def zapisz_macierz_pomylek(y_true, y_pred, klasy_n, plik):
     """Rysuje macierz pomyłek. Wiersz = prawdziwe n, kolumna = przewidziane n."""
     y_true = torch.as_tensor(y_true).detach().cpu().numpy()
