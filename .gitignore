@@ -10,3 +10,4 @@ orbital_datasets_chat.zip
 *.sbatch
 *.json
 runs/
+smoke/
