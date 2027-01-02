@@ -1,0 +1,16 @@
+DeepONet   /   full
+
+Ukończone treningi: 168. Liczba inicjalizacji: 3.
+Sprzęt: Intel64 Family 6 Model 186 Stepping 3, GenuineIntel. PyTorch: 2.11.0+cpu.
+Błędy to średnie względne L² ± odchylenie standardowe między inicjalizacjami.
+
+Strojenie nadzorowane na K = 5
+baseline  P=64, W=128, D=3   walidacja 7.59%   test 8.06% ± 2.15%
+tuned  P=5, W=128, D=5   walidacja 3.75%   test 4.05% ± 0.81%
+
+Porównanie przy wspólnej architekturze
+K = 5   ·   P = 32   ·   MLP 3 × 64   ·   N = 1000
+supervised  hard_bc=False   test 9.16% ± 1.72%   czas 5.46 ± 0.02 s
+physics  hard_bc=False   test 7.46% ± 0.90%   czas 79.49 ± 3.57 s
+supervised  hard_bc=True   test 3.25% ± 0.12%   czas 6.52 ± 0.26 s
+physics  hard_bc=True   test 3.91% ± 1.09%   czas 98.44 ± 6.38 s
